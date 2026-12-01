@@ -38,21 +38,33 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.style.touchAction = 'none';
 document.body.appendChild(renderer.domElement);
 
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    asegurarJoystick();
+});
+
 // ==========================================
-// POINTER LOCK CONTROLS (Altura más alta + límites del plano nevado)
+// POINTER LOCK CONTROLS (PC: ratón + WASD / flechas)
 // ==========================================
-const ALTURA_CAMARA = 2.8; // Más alta que 1.7 para evitar sensación de vista baja
-const LIMITE_X = 11.2;    // Plano de ancho 24 (-12 a 12) con margen
-const LIMITE_Z_MIN = -35.2; // Plano de largo 48 centrado en z = -12 (-36 a 12)
+const ALTURA_CAMARA = 2.8;
+const LIMITE_X = 11.2;
+const LIMITE_Z_MIN = -35.2;
 const LIMITE_Z_MAX = 11.2;
 
 const controls = new PointerLockControls(camera, renderer.domElement);
 camera.position.set(0, ALTURA_CAMARA, 11.0);
 
+const esDispositivoTactil = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
 renderer.domElement.addEventListener('click', () => {
-    controls.lock();
+    if (!esDispositivoTactil) {
+        controls.lock();
+    }
 });
 
 const movimiento = {
@@ -104,56 +116,9 @@ document.addEventListener('keyup', (event) => {
     }
 });
 
-const clock = new THREE.Clock();
-const velocidad = 6.5;
-const direccion = new THREE.Vector3();
-const avanceLateral = new THREE.Vector3();
-
-function animate() {
-    requestAnimationFrame(animate);
-
-    const delta = clock.getDelta();
-
-    if (controls.isLocked) {
-        camera.getWorldDirection(direccion);
-        direccion.y = 0;
-        if (direccion.lengthSq() > 0) {
-            direccion.normalize();
-        }
-
-        avanceLateral.crossVectors(direccion, camera.up);
-        if (avanceLateral.lengthSq() > 0) {
-            avanceLateral.normalize();
-        }
-
-        const paso = velocidad * delta;
-
-        if (movimiento.adelante) {
-            camera.position.addScaledVector(direccion, paso);
-        }
-        if (movimiento.atras) {
-            camera.position.addScaledVector(direccion, -paso);
-        }
-        if (movimiento.derecha) {
-            camera.position.addScaledVector(avanceLateral, paso);
-        }
-        if (movimiento.izquierda) {
-            camera.position.addScaledVector(avanceLateral, -paso);
-        }
-
-        // Restringir movimiento dentro de los bordes del piso nevado
-        camera.position.x = Math.max(-LIMITE_X, Math.min(LIMITE_X, camera.position.x));
-        camera.position.z = Math.max(LIMITE_Z_MIN, Math.min(LIMITE_Z_MAX, camera.position.z));
-        camera.position.y = ALTURA_CAMARA;
-    }
-
-    
-    // ==========================================
-// CONTROLES TÁCTILES PARA TELÉFONO / TABLET
 // ==========================================
-renderer.domElement.style.touchAction = 'none';
-
-const esDispositivoTactil = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+// CONTROLES TÁCTILES (Móvil / Tablet o pantalla angosta)
+// ==========================================
 let giroHorizontal = 0;
 let giroVertical = 0;
 let ultimoToqueX = null;
@@ -164,24 +129,45 @@ let moverAdelante = 0;
 let moverLateral = 0;
 const VELOCIDAD_MOVIL = 4.5;
 const SENSIBILIDAD_TACTIL = 0.005;
-
-// Crear joystick táctil en pantalla solo si es táctil (o siempre visible si prefieres)
-let baseJoystick = null;
-let perillaJoystick = null;
 const RADIO_JOYSTICK = 45;
 
-if (esDispositivoTactil) {
+let baseJoystick = null;
+let perillaJoystick = null;
+
+function actualizarJoystick(clientX, clientY) {
+    if (!baseJoystick || !perillaJoystick) return;
+    const rect = baseJoystick.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > RADIO_JOYSTICK) {
+        dx = (dx / dist) * RADIO_JOYSTICK;
+        dy = (dy / dist) * RADIO_JOYSTICK;
+    }
+    perillaJoystick.style.left = `${50 + dx - 20}px`;
+    perillaJoystick.style.top = `${50 + dy - 20}px`;
+    moverLateral = dx / RADIO_JOYSTICK;
+    moverAdelante = -dy / RADIO_JOYSTICK;
+}
+
+function asegurarJoystick() {
+    if (baseJoystick) return;
+    const debeMostrar = esDispositivoTactil || window.innerWidth < 900;
+    if (!debeMostrar) return;
+
     baseJoystick = document.createElement('div');
     baseJoystick.style.cssText = `
         position: fixed; left: 20px; bottom: 20px; width: 100px; height: 100px;
-        border-radius: 50%; background: rgba(255, 255, 255, 0.25);
-        border: 2px solid rgba(255, 255, 255, 0.65); z-index: 9999; touch-action: none;
+        border-radius: 50%; background: rgba(255, 255, 255, 0.35);
+        border: 2px solid rgba(255, 255, 255, 0.85); z-index: 9999; touch-action: none;
     `;
 
     perillaJoystick = document.createElement('div');
     perillaJoystick.style.cssText = `
         position: absolute; left: 30px; top: 30px; width: 40px; height: 40px;
-        border-radius: 50%; background: rgba(255, 255, 255, 0.85); pointer-events: none;
+        border-radius: 50%; background: rgba(255, 255, 255, 0.95); pointer-events: none;
     `;
 
     baseJoystick.appendChild(perillaJoystick);
@@ -217,24 +203,8 @@ if (esDispositivoTactil) {
     baseJoystick.addEventListener('touchcancel', soltarJoystick);
 }
 
-function actualizarJoystick(clientX, clientY) {
-    const rect = baseJoystick.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > RADIO_JOYSTICK) {
-        dx = (dx / dist) * RADIO_JOYSTICK;
-        dy = (dy / dist) * RADIO_JOYSTICK;
-    }
-    perillaJoystick.style.left = `${50 + dx - 20}px`;
-    perillaJoystick.style.top = `${50 + dy - 20}px`;
-    moverLateral = dx / RADIO_JOYSTICK;   // -1 izq, +1 der
-    moverAdelante = -dy / RADIO_JOYSTICK; // +1 adelante, -1 atrás
-}
+asegurarJoystick();
 
-// Girar cámara arrastrando en la pantalla (fuera del joystick)
 renderer.domElement.addEventListener('touchstart', (e) => {
     for (const t of e.changedTouches) {
         if (t.identifier !== idToqueMover && idToqueCamara === null) {
@@ -257,7 +227,6 @@ renderer.domElement.addEventListener('touchmove', (e) => {
             giroVertical -= dy * SENSIBILIDAD_TACTIL;
             giroVertical = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, giroVertical));
 
-            // Orden YXZ evita inclinaciones raras al girar izquierda/derecha y arriba/abajo
             camera.rotation.order = 'YXZ';
             camera.rotation.y = giroHorizontal;
             camera.rotation.x = giroVertical;
@@ -289,33 +258,55 @@ function actualizarMovimientoTactil(delta) {
 
     camera.position.addScaledVector(adelante, moverAdelante * VELOCIDAD_MOVIL * delta);
     camera.position.addScaledVector(derecha, moverLateral * VELOCIDAD_MOVIL * delta);
+}
+
+// ==========================================
+// BUCLE PRINCIPAL DE ANIMACIÓN
+// ==========================================
+const clock = new THREE.Clock();
+const velocidad = 6.5;
+const direccion = new THREE.Vector3();
+const avanceLateral = new THREE.Vector3();
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const delta = clock.getDelta();
+
+    if (controls.isLocked) {
+        camera.getWorldDirection(direccion);
+        direccion.y = 0;
+        if (direccion.lengthSq() > 0) direccion.normalize();
+
+        avanceLateral.crossVectors(direccion, camera.up);
+        if (avanceLateral.lengthSq() > 0) avanceLateral.normalize();
+
+        const paso = velocidad * delta;
+
+        if (movimiento.adelante) camera.position.addScaledVector(direccion, paso);
+        if (movimiento.atras) camera.position.addScaledVector(direccion, -paso);
+        if (movimiento.derecha) camera.position.addScaledVector(avanceLateral, paso);
+        if (movimiento.izquierda) camera.position.addScaledVector(avanceLateral, -paso);
+    }
 
     actualizarMovimientoTactil(delta);
 
-    // Restringir movimiento dentro de los bordes del piso nevado
     camera.position.x = Math.max(-LIMITE_X, Math.min(LIMITE_X, camera.position.x));
     camera.position.z = Math.max(LIMITE_Z_MIN, Math.min(LIMITE_Z_MAX, camera.position.z));
 
-    // Evitar atravesar obstáculos sólidos
-    resolverColisiones(camera.position);
+    if (typeof resolverColisiones === 'function') {
+        resolverColisiones(camera.position);
+        camera.position.x = Math.max(-LIMITE_X, Math.min(LIMITE_X, camera.position.x));
+        camera.position.z = Math.max(LIMITE_Z_MIN, Math.min(LIMITE_Z_MAX, camera.position.z));
+    }
 
-    // Volver a asegurar límites tras el empuje y mantener altura
-    camera.position.x = Math.max(-LIMITE_X, Math.min(LIMITE_X, camera.position.x));
-    camera.position.z = Math.max(LIMITE_Z_MIN, Math.min(LIMITE_Z_MAX, camera.position.z));
     camera.position.y = ALTURA_CAMARA;
-
-
-
-}
-
-
-
-
 
     renderer.render(scene, camera);
 }
 
 animate();
+
 
 
 // ==========================================
